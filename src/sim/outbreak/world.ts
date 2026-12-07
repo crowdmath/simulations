@@ -1,0 +1,273 @@
+import { createRng, type Rng } from '../rng';
+import { isBlocked, separate, settle, type Point } from './obstacles';
+import {
+  BEHAVIORS,
+  type Behavior,
+  type DayRecord,
+  type Human,
+  type OutbreakConfig,
+  type OutbreakResult,
+  type OutbreakState,
+  type Outcome,
+  type Zombie,
+} from './types';
+
+const FULL_TURN = Math.PI * 2;
+/** Largest change of direction per tick for a zombie with no human in sight. */
+const ZOMBIE_TURN = 0.6;
+/** A gatherer stops walking once this close to the middle of the group. */
+const GROUP_RADIUS = 2;
+/** Reach that no distance satisfies. */
+const NOT_REACHABLE = -1;
+/** Tries to find a free spot for a new body before giving up. */
+const MAX_PLACE_ATTEMPTS = 1000;
+const HELPER_BEHAVIORS: readonly Behavior[] = ['gather', 'fight'];
+
+const NON_NEGATIVE_FIELDS = [
+  'initialZombies', 'humanSpeed', 'zombieSpeed', 'humanSight', 'zombieSight', 'hiddenSight',
+  'contactRadius', 'supportRadius', 'supportBonus', 'incubationTicks', 'zombieSpacing',
+] as const;
+
+const isProbability = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= 1;
+const isCount = (value: number): boolean => Number.isInteger(value) && value >= 0;
+
+export function validateOutbreakConfig(config: OutbreakConfig): void {
+  const fail = (name: string): never => {
+    throw new Error(`invalid outbreak config: ${name}`);
+  };
+  if (!Number.isInteger(config.seed)) fail('seed');
+  if (!Number.isInteger(config.days) || config.days < 1) fail('days');
+  if (!Number.isInteger(config.ticksPerDay) || config.ticksPerDay < 1) fail('ticksPerDay');
+  if (!Number.isFinite(config.size) || config.size <= 0) fail('size');
+  for (const name of NON_NEGATIVE_FIELDS) {
+    if (!Number.isFinite(config[name]) || config[name] < 0) fail(name);
+  }
+  if (!isCount(config.initialZombies)) fail('initialZombies');
+  if (!isCount(config.incubationTicks)) fail('incubationTicks');
+  if (!isProbability(config.maxKillChance)) fail('maxKillChance');
+  const isInside = (rect: OutbreakConfig['buildings'][number]): boolean =>
+    [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) &&
+    rect.width > 0 && rect.height > 0 && rect.x >= 0 && rect.y >= 0 &&
+    rect.x + rect.width <= config.size && rect.y + rect.height <= config.size;
+  if (!config.buildings.every(isInside)) fail('buildings');
+  for (const behavior of BEHAVIORS) {
+    if (!isCount(config.humans[behavior] ?? 0)) fail('humans');
+    if (!isProbability(config.killChance[behavior])) fail('killChance');
+  }
+}
+
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+const clamp = (value: number, size: number): number => Math.min(size, Math.max(0, value));
+
+/** Point reached by walking from `from` toward `to` (or away from it), at most `step` far. */
+function walk(from: Point, to: Point, step: number, size: number, away = false): Point {
+  const gap = distance(from, to);
+  if (gap === 0) return from;
+  const length = away ? -step : Math.min(step, gap);
+  return {
+    x: clamp(from.x + ((to.x - from.x) / gap) * length, size),
+    y: clamp(from.y + ((to.y - from.y) / gap) * length, size),
+  };
+}
+
+function nearest<T extends Point>(from: Point, others: readonly T[], reach: (other: T) => number): T | null {
+  let best: T | null = null;
+  let bestGap = Infinity;
+  for (const other of others) {
+    const gap = distance(from, other);
+    if (gap <= reach(other) && gap < bestGap) {
+      best = other;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+export function createOutbreak(config: OutbreakConfig, rng: Rng): OutbreakState {
+  validateOutbreakConfig(config);
+  const place = (): Point => {
+    for (let attempt = 0; attempt < MAX_PLACE_ATTEMPTS; attempt += 1) {
+      const point = { x: rng.next() * config.size, y: rng.next() * config.size };
+      if (!isBlocked(point, config.buildings)) return point;
+    }
+    throw new Error('invalid outbreak config: buildings leave no room to stand');
+  };
+  const behaviors = BEHAVIORS.flatMap((behavior) =>
+    Array.from({ length: config.humans[behavior] ?? 0 }, () => behavior),
+  );
+  const humans = behaviors.map((behavior, id): Human => ({ id, ...place(), behavior, bittenAt: null }));
+  const zombies = Array.from({ length: config.initialZombies }, (_, index): Zombie => ({
+    id: humans.length + index,
+    ...place(),
+    heading: rng.next() * FULL_TURN,
+  }));
+  return { tick: 0, humans, zombies };
+}
+
+function moveZombie(zombie: Zombie, humans: readonly Human[], config: OutbreakConfig, rng: Rng): Zombie {
+  const sightOf = (human: Human): number => (human.behavior === 'hide' ? config.hiddenSight : config.zombieSight);
+  const target = nearest(zombie, humans, sightOf);
+  if (target) return { ...zombie, ...walk(zombie, target, config.zombieSpeed, config.size) };
+
+  const heading = zombie.heading + (rng.next() - 0.5) * ZOMBIE_TURN;
+  const x = zombie.x + Math.cos(heading) * config.zombieSpeed;
+  const y = zombie.y + Math.sin(heading) * config.zombieSpeed;
+  const hitWall = x < 0 || x > config.size || y < 0 || y > config.size;
+  return {
+    ...zombie,
+    x: clamp(x, config.size),
+    y: clamp(y, config.size),
+    heading: hitWall ? rng.next() * FULL_TURN : heading,
+  };
+}
+
+function wander(from: Point, config: OutbreakConfig, rng: Rng): Point {
+  const angle = rng.next() * FULL_TURN;
+  return {
+    x: clamp(from.x + Math.cos(angle) * config.humanSpeed, config.size),
+    y: clamp(from.y + Math.sin(angle) * config.humanSpeed, config.size),
+  };
+}
+
+function moveHuman(human: Human, state: OutbreakState, config: OutbreakConfig, rng: Rng): Human {
+  const inSight = (): number => config.humanSight;
+  const moved = (to: Point): Human => ({ ...human, ...to });
+  switch (human.behavior) {
+    case 'hide':
+      return human;
+    case 'run': {
+      const threat = nearest(human, state.zombies, inSight);
+      return threat ? moved(walk(human, threat, config.humanSpeed, config.size, true)) : human;
+    }
+    case 'fight': {
+      const prey = nearest(human, state.zombies, inSight);
+      return moved(prey ? walk(human, prey, config.humanSpeed, config.size) : wander(human, config, rng));
+    }
+    case 'gather': {
+      // Bitten humans look healthy to the others, so they still count as part of the group.
+      const others = state.humans.filter(
+        (other) => other.id !== human.id && distance(human, other) <= config.humanSight,
+      );
+      if (others.length === 0) return moved(wander(human, config, rng));
+      const middle = {
+        x: others.reduce((sum, other) => sum + other.x, 0) / others.length,
+        y: others.reduce((sum, other) => sum + other.y, 0) / others.length,
+      };
+      return distance(human, middle) <= GROUP_RADIUS
+        ? human
+        : moved(walk(human, middle, config.humanSpeed, config.size));
+    }
+  }
+}
+
+interface ContactResult {
+  readonly killed: ReadonlySet<number>;
+  readonly bitten: ReadonlySet<number>;
+}
+
+/**
+ * Each zombie, in random order, attacks the nearest healthy human in reach: the human kills it, or is bitten.
+ * A human bitten earlier in the same tick is no longer attacked and no longer helps.
+ */
+function resolveContacts(
+  humans: readonly Human[],
+  zombies: readonly Zombie[],
+  config: OutbreakConfig,
+  rng: Rng,
+): ContactResult {
+  const killed = new Set<number>();
+  const bitten = new Set<number>();
+  const isHealthy = (human: Human): boolean => human.bittenAt === null && !bitten.has(human.id);
+  for (const zombie of rng.shuffle(zombies)) {
+    const victim = nearest(zombie, humans, (human) => (isHealthy(human) ? config.contactRadius : NOT_REACHABLE));
+    if (!victim) continue;
+    const helpers = humans.filter(
+      (other) =>
+        other.id !== victim.id &&
+        isHealthy(other) &&
+        HELPER_BEHAVIORS.includes(other.behavior) &&
+        distance(victim, other) <= config.supportRadius,
+    ).length;
+    const chance = Math.min(config.maxKillChance, config.killChance[victim.behavior] + config.supportBonus * helpers);
+    if (rng.chance(chance)) killed.add(zombie.id);
+    else bitten.add(victim.id);
+  }
+  return { killed, bitten };
+}
+
+/** Advances one tick: bitten humans turn, everybody moves, then zombies attack. */
+export function stepOutbreak(state: OutbreakState, config: OutbreakConfig, rng: Rng): OutbreakState {
+  const hasTurned = (human: Human): boolean =>
+    human.bittenAt !== null && state.tick - human.bittenAt >= config.incubationTicks;
+  const turned = state.humans.filter(hasTurned);
+  const before: OutbreakState = {
+    tick: state.tick,
+    humans: state.humans.filter((human) => !hasTurned(human)),
+    zombies: [
+      ...state.zombies,
+      ...turned.map((human): Zombie => ({ id: human.id, x: human.x, y: human.y, heading: rng.next() * FULL_TURN })),
+    ],
+  };
+
+  const targets = before.humans.filter((human) => human.bittenAt === null);
+  const around = <T extends Point & { readonly id: number }>(from: T, to: T): T => ({
+    ...to,
+    ...settle(from, to, from.id, config.size, config.buildings),
+  });
+  // A zombie turned aside by a building keeps walking the way it actually went.
+  const redirected = (from: Zombie, wanted: Zombie): Zombie => {
+    const to = around(from, wanted);
+    const wasTurned = to.x !== wanted.x || to.y !== wanted.y;
+    const hasMoved = to.x !== from.x || to.y !== from.y;
+    return wasTurned && hasMoved ? { ...to, heading: Math.atan2(to.y - from.y, to.x - from.x) } : to;
+  };
+  const walked = before.zombies.map((zombie) => redirected(zombie, moveZombie(zombie, targets, config, rng)));
+  const zombies = separate(walked, config.zombieSpacing, config.size, config.buildings);
+  const humans = before.humans.map((human) => around(human, moveHuman(human, before, config, rng)));
+  const { killed, bitten } = resolveContacts(humans, zombies, config, rng);
+
+  return {
+    tick: state.tick + 1,
+    humans: humans.map((human) => (bitten.has(human.id) ? { ...human, bittenAt: state.tick } : human)),
+    zombies: zombies.filter((zombie) => !killed.has(zombie.id)),
+  };
+}
+
+function record(day: number, state: OutbreakState): DayRecord {
+  const count = (behavior: Behavior): number =>
+    state.humans.filter((human) => human.behavior === behavior && human.bittenAt === null).length;
+  return {
+    day,
+    healthy: { run: count('run'), hide: count('hide'), gather: count('gather'), fight: count('fight') },
+    incubating: state.humans.filter((human) => human.bittenAt !== null).length,
+    zombies: state.zombies.length,
+  };
+}
+
+function outcomeOf(state: OutbreakState): Outcome {
+  if (state.humans.length === 0) return 'overrun';
+  const isClean = state.zombies.length === 0 && state.humans.every((human) => human.bittenAt === null);
+  return isClean ? 'contained' : 'ongoing';
+}
+
+/** Every state from the start, one per tick, until one side is gone at the end of a day or the days run out. */
+export function traceOutbreak(config: OutbreakConfig): readonly OutbreakState[] {
+  const rng = createRng(config.seed);
+  const states: OutbreakState[] = [createOutbreak(config, rng)];
+  const latest = (): OutbreakState => states[states.length - 1]!;
+  for (let day = 0; day < config.days && outcomeOf(latest()) === 'ongoing'; day += 1) {
+    for (let tick = 0; tick < config.ticksPerDay; tick += 1) {
+      states.push(stepOutbreak(latest(), config, rng));
+    }
+  }
+  return states;
+}
+
+/** Runs day by day until one side is gone or the days run out. */
+export function runOutbreak(config: OutbreakConfig): OutbreakResult {
+  const states = traceOutbreak(config);
+  const history = states
+    .filter((_, index) => index % config.ticksPerDay === 0)
+    .map((state, day) => record(day, state));
+  return { history, outcome: outcomeOf(states[states.length - 1]!), endedOnDay: history.length - 1 };
+}
