@@ -1,0 +1,19 @@
+{
+  "name": "crowdmath-simulations",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "ep001:experiments": "tsx scripts/run-experiments.ts",
+    "ep001:peace-sweep": "tsx scripts/run-peace-sweep.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}
