@@ -35,6 +35,8 @@ export interface OutbreakConfig {
   readonly maxKillChance: number;
   /** Ticks between a bite and turning. The bitten human behaves as before until then. */
   readonly incubationTicks: number;
+  /** Ticks after turning until a zombie is the person it was again. 0: zombies never recover. */
+  readonly recoveryTicks: number;
 }
 
 export interface Human {
@@ -52,6 +54,10 @@ export interface Zombie {
   readonly y: number;
   /** Direction of travel in radians while no human is in sight. */
   readonly heading: number;
+  /** The plan this zombie followed as a human. Without one it never recovers. */
+  readonly origin?: Behavior;
+  /** Tick it turned. */
+  readonly turnedAt?: number;
 }
 
 export interface OutbreakState {
@@ -65,6 +71,8 @@ export interface DayRecord {
   readonly healthy: Readonly<Record<Behavior, number>>;
   readonly incubating: number;
   readonly zombies: number;
+  /** Zombies killed so far. They never come back. */
+  readonly dead: number;
 }
 
 /** contained: no zombies and no bitten humans. overrun: no healthy humans. */

@@ -11,7 +11,10 @@
     "ep001:peace-sweep": "tsx scripts/run-peace-sweep.ts",
     "ep002:experiments": "tsx scripts/run-outbreak.ts main",
     "ep002:robustness": "tsx scripts/run-outbreak.ts robustness",
-    "ep002:imitation": "tsx scripts/run-imitation.ts"
+    "ep002:imitation": "tsx scripts/run-imitation.ts",
+    "ep003:experiments": "tsx scripts/run-cure.ts main",
+    "ep003:robustness": "tsx scripts/run-cure.ts robustness",
+    "ep003:bites": "tsx scripts/run-cure.ts bites"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

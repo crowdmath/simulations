@@ -23,6 +23,7 @@ const base: OutbreakConfig = {
   supportBonus: 0.1,
   maxKillChance: 0.9,
   incubationTicks: 0,
+  recoveryTicks: 0,
 };
 
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -54,6 +55,8 @@ describe('validateOutbreakConfig', () => {
     ['maxKillChance', { maxKillChance: 1.5 }],
     ['killChance', { killChance: { ...base.killChance, fight: 2 } }],
     ['incubationTicks', { incubationTicks: -1 }],
+    ['recoveryTicks', { recoveryTicks: -1 }],
+    ['recoveryTicks', { recoveryTicks: 1.5 }],
   ])('rejects an invalid %s', (name, patch) => {
     expect(() => validateOutbreakConfig({ ...base, ...patch } as OutbreakConfig)).toThrow(name);
   });
@@ -325,5 +328,91 @@ describe('a town with buildings', () => {
       state = stepOutbreak(state, config, createRng(tick));
     }
     expect(state.humans[0]!.bittenAt).not.toBeNull();
+  });
+});
+
+describe('a town where zombies recover', () => {
+  const harmless = { killChance: { run: 0, hide: 0, gather: 0, fight: 0 }, contactRadius: 0 };
+
+  test('the first zombies were residents, spread evenly over the plans of the town', () => {
+    const state = createOutbreak({ ...base, humans: { run: 30, fight: 10 }, initialZombies: 4 }, createRng(1));
+    expect(state.zombies.map((zombie) => zombie.origin)).toEqual(['run', 'run', 'run', 'fight']);
+    expect(state.zombies.every((zombie) => zombie.turnedAt === 0)).toBe(true);
+  });
+
+  test('the first zombies have no plan to return to in a town without humans', () => {
+    const state = createOutbreak({ ...base, humans: {}, initialZombies: 2 }, createRng(1));
+    expect(state.zombies.map((zombie) => zombie.origin)).toEqual([undefined, undefined]);
+  });
+
+  test('placing the first zombies does not depend on recovery', () => {
+    const places = (recoveryTicks: number) =>
+      createOutbreak({ ...base, recoveryTicks }, createRng(7)).zombies.map(({ x, y, heading }) => ({ x, y, heading }));
+    expect(places(30)).toEqual(places(0));
+  });
+
+  test('a zombie turns back into the person it was once the recovery time has passed', () => {
+    const config = { ...base, ...harmless, recoveryTicks: 3 };
+    const state: OutbreakState = {
+      tick: 5,
+      humans: [],
+      zombies: [
+        { id: 4, x: 20, y: 20, heading: 0, origin: 'hide', turnedAt: 2 },
+        { id: 5, x: 40, y: 40, heading: 0, origin: 'run', turnedAt: 3 },
+      ],
+    };
+    const next = stepOutbreak(state, config, createRng(1));
+    expect(next.humans).toEqual([{ id: 4, x: 20, y: 20, behavior: 'hide', bittenAt: null }]);
+    expect(next.zombies.map((zombie) => zombie.id)).toEqual([5]);
+  });
+
+  test('a bitten human remembers the plan and the tick of turning', () => {
+    const config = { ...base, killChance: harmless.killChance, recoveryTicks: 50 };
+    const state: OutbreakState = {
+      tick: 0,
+      humans: [{ id: 0, x: 30, y: 30, behavior: 'hide', bittenAt: null }],
+      zombies: [{ id: 1, x: 31, y: 30, heading: 0 }],
+    };
+    const bitten = stepOutbreak(state, config, createRng(3));
+    const turned = stepOutbreak(bitten, config, createRng(4));
+    expect(turned.zombies.find((zombie) => zombie.id === 0)).toMatchObject({ origin: 'hide', turnedAt: 1 });
+  });
+
+  test('nobody recovers when the recovery time is 0, or without a plan to return to', () => {
+    const state: OutbreakState = {
+      tick: 100,
+      humans: [],
+      zombies: [{ id: 1, x: 20, y: 20, heading: 0, origin: 'run', turnedAt: 0 }, { id: 2, x: 40, y: 40, heading: 0 }],
+    };
+    expect(stepOutbreak(state, { ...base, ...harmless }, createRng(1)).humans).toHaveLength(0);
+    const next = stepOutbreak(state, { ...base, ...harmless, recoveryTicks: 10 }, createRng(1));
+    expect(next.humans.map((human) => human.id)).toEqual([1]);
+  });
+
+  test('is contained with everybody healthy when zombies recover before they bite', () => {
+    const { result, final } = lastDay({ ...base, ...harmless, humans: { hide: 20 }, recoveryTicks: 5 });
+    expect(result.outcome).toBe('contained');
+    expect(result.endedOnDay).toBe(1);
+    expect(final.healthy.hide).toBe(24);
+    expect(final.dead).toBe(0);
+  });
+
+  test('is not overrun while zombies can still recover', () => {
+    const config = {
+      ...base, humans: { hide: 1 }, initialZombies: 3, size: 4, zombieSight: 100, hiddenSight: 100,
+      killChance: harmless.killChance, recoveryTicks: 15,
+    };
+    const { result } = lastDay(config);
+    expect(result.history[1]).toMatchObject({ zombies: 4 });
+    expect(result.endedOnDay).toBe(30);
+  });
+
+  test('counts the zombies that were killed as dead', () => {
+    const { result, final } = lastDay({
+      ...base, killChance: { run: 1, hide: 1, gather: 1, fight: 1 }, zombieSight: 100, hiddenSight: 100,
+    });
+    expect(result.outcome).toBe('contained');
+    expect(final.dead).toBe(4);
+    expect(result.history[0]!.dead).toBe(0);
   });
 });

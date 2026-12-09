@@ -25,7 +25,7 @@ const HELPER_BEHAVIORS: readonly Behavior[] = ['gather', 'fight'];
 
 const NON_NEGATIVE_FIELDS = [
   'initialZombies', 'humanSpeed', 'zombieSpeed', 'humanSight', 'zombieSight', 'hiddenSight',
-  'contactRadius', 'supportRadius', 'supportBonus', 'incubationTicks', 'zombieSpacing',
+  'contactRadius', 'supportRadius', 'supportBonus', 'incubationTicks', 'recoveryTicks', 'zombieSpacing',
 ] as const;
 
 const isProbability = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= 1;
@@ -44,6 +44,7 @@ export function validateOutbreakConfig(config: OutbreakConfig): void {
   }
   if (!isCount(config.initialZombies)) fail('initialZombies');
   if (!isCount(config.incubationTicks)) fail('incubationTicks');
+  if (!isCount(config.recoveryTicks)) fail('recoveryTicks');
   if (!isProbability(config.maxKillChance)) fail('maxKillChance');
   const isInside = (rect: OutbreakConfig['buildings'][number]): boolean =>
     [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) &&
@@ -83,6 +84,16 @@ function nearest<T extends Point>(from: Point, others: readonly T[], reach: (oth
   return best;
 }
 
+const plansOf = (config: Pick<OutbreakConfig, 'humans'>): readonly Behavior[] =>
+  BEHAVIORS.flatMap((behavior) => Array.from({ length: config.humans[behavior] ?? 0 }, () => behavior));
+
+/** The plans the first zombies had as residents: spread evenly over the plans of the town. */
+export function firstZombieOrigins(config: Pick<OutbreakConfig, 'humans' | 'initialZombies'>): readonly Behavior[] {
+  const plans = plansOf(config);
+  if (plans.length === 0) return [];
+  return Array.from({ length: config.initialZombies }, (_, index) => plans[Math.floor((index * plans.length) / config.initialZombies)]!);
+}
+
 export function createOutbreak(config: OutbreakConfig, rng: Rng): OutbreakState {
   validateOutbreakConfig(config);
   const place = (): Point => {
@@ -92,14 +103,16 @@ export function createOutbreak(config: OutbreakConfig, rng: Rng): OutbreakState 
     }
     throw new Error('invalid outbreak config: buildings leave no room to stand');
   };
-  const behaviors = BEHAVIORS.flatMap((behavior) =>
-    Array.from({ length: config.humans[behavior] ?? 0 }, () => behavior),
-  );
+  const behaviors = plansOf(config);
+  const origins = firstZombieOrigins(config);
   const humans = behaviors.map((behavior, id): Human => ({ id, ...place(), behavior, bittenAt: null }));
   const zombies = Array.from({ length: config.initialZombies }, (_, index): Zombie => ({
     id: humans.length + index,
     ...place(),
     heading: rng.next() * FULL_TURN,
+    // The first zombies were residents too: their plans are spread evenly over the plans of the town.
+    origin: origins[index],
+    turnedAt: 0,
   }));
   return { tick: 0, humans, zombies };
 }
@@ -195,17 +208,37 @@ function resolveContacts(
   return { killed, bitten };
 }
 
-/** Advances one tick: bitten humans turn, everybody moves, then zombies attack. */
+type FormerResident = Zombie & { readonly origin: Behavior; readonly turnedAt: number };
+
+const canRecover = (zombie: Zombie, config: OutbreakConfig): zombie is FormerResident =>
+  config.recoveryTicks > 0 && zombie.origin !== undefined && zombie.turnedAt !== undefined;
+
+/** Advances one tick: bitten humans turn, recovered zombies are human again, everybody moves, then zombies attack. */
 export function stepOutbreak(state: OutbreakState, config: OutbreakConfig, rng: Rng): OutbreakState {
   const hasTurned = (human: Human): boolean =>
     human.bittenAt !== null && state.tick - human.bittenAt >= config.incubationTicks;
   const turned = state.humans.filter(hasTurned);
+  const hasRecovered = (zombie: Zombie): zombie is FormerResident =>
+    canRecover(zombie, config) && state.tick - zombie.turnedAt >= config.recoveryTicks;
+  const recovered = state.zombies.filter(hasRecovered);
   const before: OutbreakState = {
     tick: state.tick,
-    humans: state.humans.filter((human) => !hasTurned(human)),
+    humans: [
+      ...state.humans.filter((human) => !hasTurned(human)),
+      ...recovered.map((zombie): Human => ({
+        id: zombie.id, x: zombie.x, y: zombie.y, behavior: zombie.origin, bittenAt: null,
+      })),
+    ],
     zombies: [
-      ...state.zombies,
-      ...turned.map((human): Zombie => ({ id: human.id, x: human.x, y: human.y, heading: rng.next() * FULL_TURN })),
+      ...state.zombies.filter((zombie) => !hasRecovered(zombie)),
+      ...turned.map((human): Zombie => ({
+        id: human.id,
+        x: human.x,
+        y: human.y,
+        heading: rng.next() * FULL_TURN,
+        origin: human.behavior,
+        turnedAt: state.tick,
+      })),
     ],
   };
 
@@ -233,7 +266,7 @@ export function stepOutbreak(state: OutbreakState, config: OutbreakConfig, rng: 
   };
 }
 
-function record(day: number, state: OutbreakState): DayRecord {
+function record(day: number, state: OutbreakState, bodies: number): DayRecord {
   const count = (behavior: Behavior): number =>
     state.humans.filter((human) => human.behavior === behavior && human.bittenAt === null).length;
   return {
@@ -241,11 +274,13 @@ function record(day: number, state: OutbreakState): DayRecord {
     healthy: { run: count('run'), hide: count('hide'), gather: count('gather'), fight: count('fight') },
     incubating: state.humans.filter((human) => human.bittenAt !== null).length,
     zombies: state.zombies.length,
+    dead: bodies - state.humans.length - state.zombies.length,
   };
 }
 
-function outcomeOf(state: OutbreakState): Outcome {
-  if (state.humans.length === 0) return 'overrun';
+function outcomeOf(state: OutbreakState, config: OutbreakConfig): Outcome {
+  const isLost = state.humans.length === 0 && !state.zombies.some((zombie) => canRecover(zombie, config));
+  if (isLost) return 'overrun';
   const isClean = state.zombies.length === 0 && state.humans.every((human) => human.bittenAt === null);
   return isClean ? 'contained' : 'ongoing';
 }
@@ -255,7 +290,7 @@ export function traceOutbreak(config: OutbreakConfig): readonly OutbreakState[] 
   const rng = createRng(config.seed);
   const states: OutbreakState[] = [createOutbreak(config, rng)];
   const latest = (): OutbreakState => states[states.length - 1]!;
-  for (let day = 0; day < config.days && outcomeOf(latest()) === 'ongoing'; day += 1) {
+  for (let day = 0; day < config.days && outcomeOf(latest(), config) === 'ongoing'; day += 1) {
     for (let tick = 0; tick < config.ticksPerDay; tick += 1) {
       states.push(stepOutbreak(latest(), config, rng));
     }
@@ -266,8 +301,9 @@ export function traceOutbreak(config: OutbreakConfig): readonly OutbreakState[] 
 /** Runs day by day until one side is gone or the days run out. */
 export function runOutbreak(config: OutbreakConfig): OutbreakResult {
   const states = traceOutbreak(config);
+  const bodies = states[0]!.humans.length + states[0]!.zombies.length;
   const history = states
     .filter((_, index) => index % config.ticksPerDay === 0)
-    .map((state, day) => record(day, state));
-  return { history, outcome: outcomeOf(states[states.length - 1]!), endedOnDay: history.length - 1 };
+    .map((state, day) => record(day, state, bodies));
+  return { history, outcome: outcomeOf(states[states.length - 1]!, config), endedOnDay: history.length - 1 };
 }

@@ -40,6 +40,7 @@ export const OUTBREAK_DEFAULTS: Omit<OutbreakConfig, 'seed'> = {
   supportBonus: 0.1,
   maxKillChance: 0.9,
   incubationTicks: 0,
+  recoveryTicks: 0,
 };
 
 const TOWN = 200;

@@ -55,6 +55,16 @@ A zombie chases the nearest person it notices. When it reaches the person, the p
 
 The model is in `src/sim/outbreak/world.ts`, the town in `town.ts` and `obstacles.ts`, the scenarios in `experiments.ts` and the copying experiment in `imitation.ts`.
 
+## Episode 3: the same town, with a cure
+
+The town and the four plans of episode 2, with one new rule: a fixed number of days after turning, a zombie turns back into the person it was, with the same plan. It can be bitten again at once. A killed zombie stays dead. The five first zombies are residents too, so the town has 205 people.
+
+- `npm run ep003:experiments` runs five towns (everybody runs, hides, gathers or fights, and the mixed town) with no cure and with cures of 1 to 14 days, 100 seeds each.
+- `npm run ep003:robustness` changes one rule at a time (speed, sight, no buildings, 20 zombies at the start, a delay before a bite shows) with a 3-day and a 10-day cure, 30 seeds each.
+- `npm run ep003:bites` measures how often zombies bite.
+
+The cure is the `recoveryTicks` parameter of `src/sim/outbreak/world.ts`; the scenarios are in `cure.ts`.
+
 ## Change the numbers
 
 Costs, benefits, mutation rates, the error rate, speeds, sight and fighting chances are parameters of the scenarios. Change them, run the commands again, and compare. If you find a mistake, please open an issue. Only the channel can change this repository; to try your own changes, fork it or clone it.
@@ -79,6 +89,11 @@ Episode 2:
 - Bauch and Earn, "Vaccination and the theory of games", PNAS 101(36), 13391-13394 (2004).
 - Funk, Salathe and Jansen, "Modelling the influence of human behaviour on the spread of infectious diseases: a review", J. R. Soc. Interface 7(50), 1247-1256 (2010).
 - Munz, Hudea, Imad and Smith?, "When zombies attack!: mathematical modelling of an outbreak of zombie infection", in Infectious Disease Modelling Research Progress, 133-150 (2009).
+
+Episode 3:
+
+- Kermack and McKendrick, "A contribution to the mathematical theory of epidemics", Proc. R. Soc. Lond. A 115(772), 700-721 (1927).
+- Hethcote, "The Mathematics of Infectious Diseases", SIAM Review 42(4), 599-653 (2000).
 
 ## License
 
