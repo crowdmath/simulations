@@ -14,6 +14,8 @@ npm run ep001:peace-sweep
 npm run ep002:experiments
 npm run ep002:robustness
 npm run ep002:imitation
+npm run ep003:experiments
+npm run ep004:experiments
 ```
 
 The experiment commands print their tables and save the raw numbers in `results/`.
@@ -65,9 +67,25 @@ The town and the four plans of episode 2, with one new rule: a fixed number of d
 
 The cure is the `recoveryTicks` parameter of `src/sim/outbreak/world.ts`; the scenarios are in `cure.ts`.
 
+## Episode 4: a town where everybody starts with the same money
+
+1,000 people start with 1,000 coins each. Twelve times a year everybody is paired at random and each pair flips a coin. The loser pays the winner 20% of what the poorer of the two holds, so money only moves. A run is 40 years.
+
+| Rule | What it does | Parameter |
+|---|---|---|
+| talent | everybody gets a talent from a bell curve; the chance of winning is 50% plus the edge times the difference in talent (kept between 5% and 95%) | `talentEdge` (0.02: one step more talented wins 52%) |
+| wage | at the end of each year everybody receives the same number of coins | `wagePerYear` |
+| pot | at the end of each year everybody puts in a share of what they hold, and the total is handed back in equal parts | `taxRate` |
+
+- `npm run ep004:experiments` runs the towns of the video, 500 seeds each: fair trades only, four strengths of talent, two wages, five sizes of the pot, and the towns where one resident more talented than 9 in 10 is followed.
+- `npm run ep004:long` runs the towns for 400 years, 100 seeds each.
+- `npm run ep004:robustness` changes one rule at a time (bets of 10% and 30%, a trade every week, 200 people, 5,000 people, 80 years), 100 seeds each.
+
+The model is in `src/sim/wealth/world.ts`, the scenarios in `src/sim/wealth/experiments.ts`. The size of the gap depends strongly on the size of the bet and the number of trades.
+
 ## Change the numbers
 
-Costs, benefits, mutation rates, the error rate, speeds, sight and fighting chances are parameters of the scenarios. Change them, run the commands again, and compare. If you find a mistake, please open an issue. Only the channel can change this repository; to try your own changes, fork it or clone it.
+Costs, benefits, mutation rates, the error rate, speeds, sight, fighting chances, bets, wages and the pot are parameters of the scenarios. Change them, run the commands again, and compare. If you find a mistake, please open an issue. Only the channel can change this repository; to try your own changes, fork it or clone it.
 
 ## Limits
 
@@ -94,6 +112,13 @@ Episode 3:
 
 - Kermack and McKendrick, "A contribution to the mathematical theory of epidemics", Proc. R. Soc. Lond. A 115(772), 700-721 (1927).
 - Hethcote, "The Mathematics of Infectious Diseases", SIAM Review 42(4), 599-653 (2000).
+
+Episode 4:
+
+- Chakraborti, "Distributions of money in model markets of economy", Int. J. Mod. Phys. C 13(10), 1315-1321 (2002).
+- Boghosian, "The Inescapable Casino", Scientific American 321(5), 70 (2019).
+- Li, Boghosian and Li, "The Affine Wealth Model", Physica A 516, 423-442 (2019).
+- Pluchino, Biondo and Rapisarda, "Talent versus Luck", Advances in Complex Systems 21(03n04), 1850014 (2018).
 
 ## License
 
