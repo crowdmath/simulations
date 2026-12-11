@@ -17,7 +17,9 @@
     "ep003:bites": "tsx scripts/run-cure.ts bites",
     "ep004:experiments": "tsx scripts/run-wealth.ts main",
     "ep004:long": "tsx scripts/run-wealth.ts long",
-    "ep004:robustness": "tsx scripts/run-wealth.ts robustness"
+    "ep004:robustness": "tsx scripts/run-wealth.ts robustness",
+    "ep005:experiments": "tsx scripts/run-ship.ts main",
+    "ep005:robustness": "tsx scripts/run-ship.ts robustness"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

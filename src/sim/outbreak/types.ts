@@ -37,6 +37,21 @@ export interface OutbreakConfig {
   readonly incubationTicks: number;
   /** Ticks after turning until a zombie is the person it was again. 0: zombies never recover. */
   readonly recoveryTicks: number;
+  /** Humans who start with a bite, spread evenly over the plans. They turn after the incubation time. Default 0. */
+  readonly initialBitten?: number;
+  /** Doorways in the walls. Open, they are free to walk through; shut, they are walls. */
+  readonly doors?: readonly Rect[];
+  /** All doors shut this many ticks after the first zombie is on board, and stay shut. Left out: they never shut. */
+  readonly doorsShutAfter?: number;
+  /** Who a shut door stops. 'zombies': people are still let through, and a bitten one looks healthy. Default 'everybody'. */
+  readonly shutDoorsStop?: 'everybody' | 'zombies';
+  /**
+   * True: from the alarm until the doors shut, runners between the same doors as the first zombie
+   * walk to the nearest of those doors and through it. The doors must stand across the x axis. Default false.
+   */
+  readonly evacuate?: boolean;
+  /** True: nobody sees through buildings and shut doors. Default false. */
+  readonly wallsBlockSight?: boolean;
 }
 
 export interface Human {
@@ -64,6 +79,11 @@ export interface OutbreakState {
   readonly tick: number;
   readonly humans: readonly Human[];
   readonly zombies: readonly Zombie[];
+  /** Tick at which the first zombie was on board. Only kept when the doors can shut. */
+  readonly alarmAt?: number;
+  /** Where along the x axis that zombie stood. */
+  readonly alarmX?: number;
+  readonly doorsShut?: true;
 }
 
 export interface DayRecord {

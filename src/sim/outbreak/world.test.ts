@@ -42,7 +42,8 @@ describe('validateOutbreakConfig', () => {
   test.each([
     ['seed', { seed: 1.5 }],
     ['days', { days: 0 }],
-    ['buildings', { buildings: [{ x: 50, y: 50, width: 20, height: 5 }] }],
+    ['buildings', { buildings: [{ x: 70, y: 50, width: 20, height: 5 }] }],
+    ['buildings', { buildings: [{ x: -20, y: 50, width: 20, height: 5 }] }],
     ['buildings', { buildings: [{ x: 5, y: 5, width: 0, height: 5 }] }],
     ['zombieSpacing', { zombieSpacing: -1 }],
     ['buildings', { buildings: [{ x: Number.NaN, y: 5, width: 5, height: 5 }] }],
@@ -60,6 +61,10 @@ describe('validateOutbreakConfig', () => {
   ])('rejects an invalid %s', (name, patch) => {
     expect(() => validateOutbreakConfig({ ...base, ...patch } as OutbreakConfig)).toThrow(name);
   });
+});
+
+test('a building may reach past the edge of the town when part of it is inside', () => {
+  expect(() => validateOutbreakConfig({ ...base, buildings: [{ x: -1, y: 20, width: 6, height: 5 }, { x: 50, y: 55, width: 20, height: 10 }] })).not.toThrow();
 });
 
 describe('createOutbreak', () => {

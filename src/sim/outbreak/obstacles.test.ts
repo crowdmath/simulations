@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isBlocked, separate, settle } from './obstacles';
+import { isBlocked, isSightBlocked, moveOut, separate, settle } from './obstacles';
 import { EP002_BUILDINGS } from './town';
 
 const wall = [{ x: 10, y: 0, width: 4, height: 20 }];
@@ -82,5 +82,39 @@ describe('EP002_BUILDINGS', () => {
     for (const corner of corners) {
       expect(EP002_BUILDINGS.filter((building) => isBlocked(corner, [building]))).toHaveLength(1);
     }
+  });
+});
+
+describe('isSightBlocked', () => {
+  const wall = [{ x: 4, y: 0, width: 2, height: 10 }];
+
+  test('a wall between two points blocks the line', () => {
+    expect(isSightBlocked({ x: 0, y: 5 }, { x: 10, y: 5 }, wall)).toBe(true);
+  });
+
+  test('a line that passes the end of the wall is free', () => {
+    expect(isSightBlocked({ x: 0, y: 12 }, { x: 10, y: 12 }, wall)).toBe(false);
+    expect(isSightBlocked({ x: 0, y: 5 }, { x: 3, y: 9 }, wall)).toBe(false);
+  });
+
+  test('a line along the face of the wall is free', () => {
+    expect(isSightBlocked({ x: 4, y: 1 }, { x: 4, y: 9 }, wall)).toBe(false);
+  });
+
+  test('a slanted line through the wall is blocked', () => {
+    expect(isSightBlocked({ x: 0, y: 0 }, { x: 10, y: 9 }, wall)).toBe(true);
+  });
+});
+
+describe('moveOut', () => {
+  const door = [{ x: 4, y: 0, width: 2, height: 10 }];
+
+  test('puts a body inside on the nearer side', () => {
+    expect(moveOut({ x: 4.5, y: 3 }, door)).toEqual({ x: 4, y: 3 });
+    expect(moveOut({ x: 5.5, y: 3 }, door)).toEqual({ x: 6, y: 3 });
+  });
+
+  test('leaves a body outside where it is', () => {
+    expect(moveOut({ x: 2, y: 3 }, door)).toEqual({ x: 2, y: 3 });
   });
 });

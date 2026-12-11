@@ -88,3 +88,43 @@ export function separate<T extends Point & { readonly id: number }>(
     return isBlocked(pushed, buildings) ? body : { ...body, ...pushed };
   });
 }
+
+/** True when the straight line from `from` to `to` passes through the inside of a wall. */
+export function isSightBlocked(from: Point, to: Point, walls: readonly Rect[]): boolean {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const left = Math.min(from.x, to.x);
+  const right = Math.max(from.x, to.x);
+  const top = Math.min(from.y, to.y);
+  const bottom = Math.max(from.y, to.y);
+  return walls.some((rect) => {
+    // A wall the line cannot reach is skipped without the arithmetic below; the answer is the same.
+    if (right <= rect.x || left >= rect.x + rect.width || bottom <= rect.y || top >= rect.y + rect.height) return false;
+    // The stretch of the line (0 at `from`, 1 at `to`) that lies inside the rectangle, one axis at a time.
+    let enter = 0;
+    let leave = 1;
+    const axes = [
+      [from.x, dx, rect.x, rect.x + rect.width],
+      [from.y, dy, rect.y, rect.y + rect.height],
+    ] as const;
+    for (const [start, delta, low, high] of axes) {
+      if (delta === 0) {
+        if (start <= low || start >= high) return false;
+        continue;
+      }
+      const a = (low - start) / delta;
+      const b = (high - start) / delta;
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    }
+    return enter < leave;
+  });
+}
+
+/** Where a body standing inside one of the rectangles is put: just outside, on the nearer of the two sides across. */
+export function moveOut<T extends Point>(body: T, rects: readonly Rect[]): T {
+  const rect = rects.find((candidate) => isBlocked(body, [candidate]));
+  if (!rect) return body;
+  const middle = rect.x + rect.width / 2;
+  return { ...body, x: body.x < middle ? rect.x : rect.x + rect.width };
+}
