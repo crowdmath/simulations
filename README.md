@@ -17,6 +17,7 @@ npm run ep002:imitation
 npm run ep003:experiments
 npm run ep004:experiments
 npm run ep005:experiments
+npm run ep006:experiments
 ```
 
 The experiment commands print their tables and save the raw numbers in `results/`.
@@ -101,6 +102,18 @@ The 13,760 voyages take a while. `npm run ep005:experiments -- 0 4` runs every f
 
 The ship is in `src/sim/outbreak/ship.ts`, the orders and scenarios in `src/sim/outbreak/voyage.ts`. "The people behind the door" are the healthy people in the section of the first passenger just before that passenger turns.
 
+## Episode 6: 20 towns evolving through 1,000 outbreaks
+
+The town and the outbreak of episode 2 (200 people, 5 zombies, at most 100 days), run again and again. After every outbreak the town is 200 people again: each is the child of somebody who was healthy on the last day, picked at random, and takes that parent's plan (fight, hide, run or stay together). 1 child in 100 picks one of the four plans at random instead. In a world of several towns, a town nobody came out of is resettled by the children of the survivors of another town, picked at random; a town on its own starts again with the people it had.
+
+- `npm run ep006:experiments` runs the two worlds of the video, 1,000 outbreaks each: 20 towns that resettle each other, and 20 towns on their own (40,000 outbreaks).
+- `npm run ep006:designed` runs 56 towns nobody evolved, every mix of the four plans in steps of 40 people, 100 outbreaks each (5,600 outbreaks).
+- `npm run ep006:robustness` changes one assumption at a time (the base world and 14 versions, 12 towns and 300 outbreaks each: how often a child picks at random, towns of 100, towns that start with 200 fighters, 20 zombies, slower bites, speeds, sight, stronger fighters, helpers that add nothing or twice as much, no buildings).
+
+The 99,600 outbreaks take a while; the outbreaks of a generation are spread over the processor cores, and the result does not depend on how many there are. `npm run ep006:experiments -- world` runs one world only.
+
+The rules of the generations are in `src/sim/outbreak/evolution.ts`, the worlds in `src/sim/outbreak/evolutionExperiments.ts`. "Come through" means healthy on the last day. The share of runners a town settles at depends strongly on the assumptions (4% to 64% in the changed worlds).
+
 ## Change the numbers
 
 Costs, benefits, mutation rates, the error rate, speeds, sight, fighting chances, bets, wages and the pot are parameters of the scenarios. Change them, run the commands again, and compare. If you find a mistake, please open an issue. Only the channel can change this repository; to try your own changes, fork it or clone it.
@@ -143,6 +156,13 @@ Episode 5:
 - Gensini, Yacoub and Conti, "The concept of quarantine in history: from plague to SARS", Journal of Infection 49(4), 257-261 (2004).
 - Tognotti, "Lessons from the History of Quarantine, from Plague to Influenza A", Emerging Infectious Diseases 19(2), 254-259 (2013).
 - Rocklöv, Sjödin and Wilder-Smith, "COVID-19 outbreak on the Diamond Princess cruise ship: estimating the epidemic potential and effectiveness of public health countermeasures", Journal of Travel Medicine 27(3), taaa030 (2020).
+
+Episode 6:
+
+- Hamilton, "Geometry for the selfish herd", Journal of Theoretical Biology 31(2), 295-311 (1971).
+- Heinsohn and Packer, "Complex cooperative strategies in group-territorial African lions", Science 269(5228), 1260-1262 (1995).
+- Parvinen, "Evolutionary suicide", Acta Biotheoretica 53(3), 241-264 (2005).
+- Rankin and López-Sepulcre, "Can adaptation lead to extinction?", Oikos 111(3), 616-619 (2005).
 
 ## License
 

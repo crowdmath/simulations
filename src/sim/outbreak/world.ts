@@ -398,7 +398,7 @@ function record(day: number, state: OutbreakState, bodies: number): DayRecord {
   };
 }
 
-function outcomeOf(state: OutbreakState, config: OutbreakConfig): Outcome {
+export function outcomeOf(state: OutbreakState, config: OutbreakConfig): Outcome {
   const isLost = state.humans.length === 0 && !state.zombies.some((zombie) => canRecover(zombie, config));
   if (isLost) return 'overrun';
   const isClean = state.zombies.length === 0 && state.humans.every((human) => human.bittenAt === null);

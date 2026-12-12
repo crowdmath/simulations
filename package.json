@@ -19,7 +19,10 @@
     "ep004:long": "tsx scripts/run-wealth.ts long",
     "ep004:robustness": "tsx scripts/run-wealth.ts robustness",
     "ep005:experiments": "tsx scripts/run-ship.ts main",
-    "ep005:robustness": "tsx scripts/run-ship.ts robustness"
+    "ep005:robustness": "tsx scripts/run-ship.ts robustness",
+    "ep006:experiments": "tsx scripts/run-evolution.ts main",
+    "ep006:designed": "tsx scripts/run-evolution.ts designed",
+    "ep006:robustness": "tsx scripts/run-evolution.ts robustness"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
